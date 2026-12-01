@@ -1,0 +1,19 @@
+{
+  "name": "it-helpdesk-assistant",
+  "version": "1.0.0",
+  "description": "Автоматизация первой линии IT-поддержки на локальной LLM (Qwen3 8B) с RAG",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "seed": "node scripts/seed.js",
+    "eval": "node scripts/evaluate.js",
+    "mock": "node scripts/mock-llm.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "express-rate-limit": "^7.4.0"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}
