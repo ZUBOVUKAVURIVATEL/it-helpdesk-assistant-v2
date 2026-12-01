@@ -38,7 +38,8 @@ db.exec(`
     answer TEXT,
     sources TEXT,          -- JSON: какие документы попали в контекст
     latency_ms INTEGER,
-    model TEXT
+    model TEXT,
+    crag_info TEXT         -- JSON: информация о проверке релевантности (CRAG)
   );
 `);
 
@@ -89,11 +90,11 @@ export function allChunks() {
 
 // --- Журнал обращений ---
 
-export function logRequest({ question, answer, sources, latency_ms, model }) {
+export function logRequest({ question, answer, sources, latency_ms, model, crag }) {
   db.prepare(
-    `INSERT INTO logs (question, answer, sources, latency_ms, model)
-     VALUES (?, ?, ?, ?, ?)`
-  ).run(question, answer, JSON.stringify(sources), latency_ms, model);
+    `INSERT INTO logs (question, answer, sources, latency_ms, model, crag_info)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(question, answer, JSON.stringify(sources), latency_ms, model, crag ? JSON.stringify(crag) : null);
 }
 
 // ИСПРАВЛЕНО: добавлена поддержка offset для пагинации

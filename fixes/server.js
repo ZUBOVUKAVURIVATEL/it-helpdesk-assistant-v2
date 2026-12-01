@@ -28,12 +28,17 @@ const { chunkDocument, searchChunks, buildSystemPrompt } =
   await import('./lib/rag.js');
 const { streamChat, healthCheck, getModelName, createThinkStripper } =
   await import('./lib/llm.js');
+const { evaluateRelevance, quickRelevanceCheck, rewriteQuery } =
+  await import('./lib/crag.js');
 
 const app = express();
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 const TOP_K = Number(process.env.RAG_TOP_K || 4);
+const CRAG_ENABLED = process.env.CRAP_ENABLED !== 'false'; // включено по умолчанию
+const CRAG_THRESHOLD = Number(process.env.CRAP_THRESHOLD || 0.5); // порог релевантности
+const CRAG_USE_LLM = process.env.CRAP_USE_LLM === 'true'; // использовать LLM для оценки (медленнее, но точнее)
 
 // --- Кэш чанков (обновляется раз в минуту или при изменении БД) ---
 let chunksCache = null;
@@ -84,7 +89,73 @@ app.post('/api/chat', chatLimiter, async (req, res) => {
 
   // 1. Retrieval: ищем релевантные фрагменты базы знаний
   const chunks = getChunks();
-  const relevant = searchChunks(question, chunks, TOP_K);
+  let relevant = searchChunks(question, chunks, TOP_K);
+  
+  // 1.5 CRAG: проверка релевантности найденных чанков
+  let cragInfo = null;
+  if (CRAG_ENABLED && relevant.length > 0) {
+    // Быстрая проверка (без LLM) или точная (с LLM)
+    const relevanceResult = CRAG_USE_LLM
+      ? await evaluateRelevance(question, relevant, { threshold: CRAG_THRESHOLD })
+      : quickRelevanceCheck(question, relevant, CRAG_THRESHOLD);
+    
+    cragInfo = {
+      initialCheck: relevanceResult,
+      rewritten: false,
+      finalRelevant: relevanceResult.relevant
+    };
+    
+    // Если нерелевантны — пробуем переформулировать запрос
+    if (!relevanceResult.relevant) {
+      const rewrittenQuestion = await rewriteQuery(question);
+      if (rewrittenQuestion !== question) {
+        const rewrittenChunks = searchChunks(rewrittenQuestion, chunks, TOP_K);
+        const rewrittenRelevance = CRAG_USE_LLM
+          ? await evaluateRelevance(rewrittenQuestion, rewrittenChunks, { threshold: CRAG_THRESHOLD })
+          : quickRelevanceCheck(rewrittenQuestion, rewrittenChunks, CRAG_THRESHOLD);
+        
+        cragInfo.rewritten = true;
+        cragInfo.rewrittenQuestion = rewrittenQuestion;
+        cragInfo.rewrittenCheck = rewrittenRelevance;
+        cragInfo.finalRelevant = rewrittenRelevance.relevant;
+        
+        // Если переформулировка помогла — используем новые чанки
+        if (rewrittenRelevance.relevant) {
+          relevant = rewrittenChunks;
+        }
+      }
+    }
+    
+    // Если всё равно нерелевантны — честный отказ
+    if (!cragInfo.finalRelevant) {
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Connection', 'keep-alive');
+      
+      const refusal = 'К сожалению, в базе знаний нет информации по вашему вопросу. Рекомендую создать заявку в IT-отдел по внутреннему номеру 1024 или написать на helpdesk@company.local — специалист поможет разобраться.';
+      
+      res.write(`event: sources\n ${JSON.stringify([])}\n\n`);
+      res.write(`event: token\n ${JSON.stringify(refusal)}\n\n`);
+      res.write(`event: done\n ${JSON.stringify({ 
+        latency_ms: Date.now() - t0,
+        crag: cragInfo,
+        refused: true
+      })}\n\n`);
+      
+      logRequest({ 
+        question, 
+        answer: refusal, 
+        sources: [], 
+        latency_ms: Date.now() - t0, 
+        model: getModelName(),
+        crag: cragInfo
+      });
+      
+      res.end();
+      return;
+    }
+  }
+  
   const systemPrompt = buildSystemPrompt(relevant);
 
   // 2. Собираем сообщения: система + короткая история + вопрос
@@ -127,8 +198,18 @@ app.post('/api/chat', chatLimiter, async (req, res) => {
     stripper.flush();
     clearTimeout(timeout);
     const latency = Date.now() - t0;
-    logRequest({ question, answer, sources, latency_ms: latency, model: getModelName() });
-    res.write(`event: done\n ${JSON.stringify({ latency_ms: latency })}\n\n`);
+    logRequest({ 
+      question, 
+      answer, 
+      sources, 
+      latency_ms: latency, 
+      model: getModelName(),
+      crag: cragInfo
+    });
+    res.write(`event: done\n ${JSON.stringify({ 
+      latency_ms: latency,
+      crag: cragInfo
+    })}\n\n`);
   } catch (e) {
     clearTimeout(timeout);
     logRequest({ question, answer: answer ? answer + ` [ОШИБКА] ${e.message}` : `[ОШИБКА] ${e.message}`,
