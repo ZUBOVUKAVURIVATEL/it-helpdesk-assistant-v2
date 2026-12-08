@@ -8,19 +8,25 @@ fixes/
 ├── INSTALL.md                   # Пошаговая инструкция по установке
 ├── SUMMARY.md                   # Этот файл
 ├── CHANGELOG.md                 # История изменений
-├── server.js                    # Исправленный сервер (с CRAG)
+├── CRAG_GUIDE.md                # Руководство по CRAG для диплома
+├── QUICKSTART.md                # Быстрый старт
+├── server.js                    # Исправленный сервер (CRAG + децентрализация)
 ├── package.json                 # Обновлённые зависимости
-├── .env.example                 # Пример конфигурации (с настройками CRAG)
+├── .env.example                 # Конфигурация (CRAG + децентрализация)
 ├── lib/
-│   ├── db.js                    # Исправленная работа с БД (пагинация, CRAG-логи)
-│   └── crag.js                  # НОВОЕ: Corrective RAG (проверка релевантности)
+│   ├── db.js                    # БД (пагинация, CRAG-логи, синхронизация)
+│   ├── crag.js                  # НОВОЕ: Corrective RAG
+│   └── llm.js                   # НОВОЕ: Поддержка Ollama/llama.cpp (CPU/NPU)
 ├── public/
-│   ├── index.html               # Исправленный чат (localStorage, таймауты)
-│   └── admin.html               # Исправленная админка (XSS, пагинация)
+│   ├── index.html               # Чат (localStorage, таймауты)
+│   └── admin.html               # Админка (XSS, пагинация)
 ├── scripts/
-│   └── evaluate-auto.js         # НОВОЕ: Автоматическая оценка через LLM-as-judge
+│   ├── evaluate-auto.js         # НОВОЕ: Автооценка через LLM-as-judge
+│   └── sync-documents.js        # НОВОЕ: Синхронизация документов между узлами
+├── docs/
+│   └── DEPLOYMENT.md            # НОВОЕ: Развёртывание на мини-ПК Ryzen AI
 └── tests/
-    └── security.test.js         # Тесты для проверки исправлений
+    └── security.test.js         # Тесты безопасности
 ```
 
 ## Краткое описание изменений
@@ -51,6 +57,22 @@ fixes/
 |---|------|------|---------------|
 | 11 | **Тесты безопасности** | `tests/security.test.js` | Валидация, XSS, rate limiting, кэш, таймауты |
 
+### 🔵 Децентрализация (для диплома)
+
+| # | Возможность | Файл | Что сделано |
+|---|-------------|------|-------------|
+| 12 | **Поддержка Ollama/llama.cpp** | `lib/llm.js` | CPU/NPU инференс на Ryzen AI Max+ 395 |
+| 13 | **Мониторинг ресурсов** | `lib/llm.js`, `server.js` | CPU, RAM, NPU utilization |
+| 14 | **Синхронизация документов** | `scripts/sync-documents.js` | Шарение общих документов между узлами |
+| 15 | **Информация об узле** | `server.js` | `/api/node-info`, `/api/resources` |
+| 16 | **Руководство по развёртыванию** | `docs/DEPLOYMENT.md` | Пошаговая инструкция для мини-ПК |
+
+**Архитектура децентрализации:**
+- Каждый отдел — свой мини-ПК с Ryzen AI Max+ 395 (128 ГБ RAM)
+- Модель 70B+ параметров (Qwen2.5-72B, Llama 3.1-70B)
+- Локальная база знаний + синхронизация общих документов
+- Центральный сервер для мониторинга и шарения документов
+
 ## Быстрая установка
 
 ```bash
@@ -60,11 +82,41 @@ npm install express-rate-limit
 # 2. Скопируй файлы
 cp fixes/server.js ./server.js
 cp fixes/lib/db.js ./lib/db.js
+cp fixes/lib/crag.js ./lib/crag.js
+cp fixes/lib/llm.js ./lib/llm.js
 cp fixes/public/admin.html ./public/admin.html
 cp fixes/public/index.html ./public/index.html
+cp fixes/scripts/evaluate-auto.js ./scripts/evaluate-auto.js
+cp fixes/scripts/sync-documents.js ./scripts/sync-documents.js
+cp fixes/.env.example ./.env
 cp fixes/package.json ./package.json
 
-# 3. Перезапусти
+# 3. Настрой .env (выбери бэкенд: ollama, llama-cpp, или lm-studio)
+nano .env
+
+# 4. Перезапусти
+npm start
+```
+
+### Для развёртывания на мини-ПК (Ryzen AI)
+
+Смотри подробное руководство: `docs/DEPLOYMENT.md`
+
+```bash
+# Установка Ollama
+curl -fsSL https://ollama.com/install.sh | sh
+
+# Загрузка модели 72B
+ollama pull qwen2.5:72b
+
+# Настройка .env
+LLM_BACKEND=ollama
+LLM_BASE_URL=http://localhost:11434/v1
+LLM_MODEL=qwen2.5:72b
+NODE_ID=it-department
+NODE_NAME=IT-отдел
+
+# Запуск
 npm start
 ```
 

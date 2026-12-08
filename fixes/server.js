@@ -26,10 +26,14 @@ const { db, listDocuments, getDocument, insertDocument, deleteDocument,
   await import('./lib/db.js');
 const { chunkDocument, searchChunks, buildSystemPrompt } =
   await import('./lib/rag.js');
-const { streamChat, healthCheck, getModelName, createThinkStripper } =
+const { streamChat, healthCheck, getModelName, createThinkStripper, getResourceUsage } =
   await import('./lib/llm.js');
 const { evaluateRelevance, quickRelevanceCheck, rewriteQuery } =
   await import('./lib/crag.js');
+
+// Децентрализация
+const NODE_ID = process.env.NODE_ID || 'default';
+const NODE_NAME = process.env.NODE_NAME || 'Узел по умолчанию';
 
 const app = express();
 app.use(express.json({ limit: '2mb' }));
@@ -268,8 +272,44 @@ app.get('/api/health', async (req, res) => {
     server: 'ok',
     model: getModelName(),
     llm,
-    documents: listDocuments().length
+    documents: listDocuments().length,
+    node_id: NODE_ID,
+    node_name: NODE_NAME
   });
+});
+
+// --- Децентрализация ---
+
+// Информация об узле (для мониторинга)
+app.get('/api/node-info', (req, res) => {
+  res.json({
+    node_id: NODE_ID,
+    node_name: NODE_NAME,
+    documents: listDocuments().length,
+    local_documents: listDocuments().filter(d => !d.synced_from_central).length,
+    synced_documents: listDocuments().filter(d => d.synced_from_central).length
+  });
+});
+
+// Мониторинг ресурсов (CPU, RAM, NPU)
+app.get('/api/resources', async (req, res) => {
+  const resources = await getResourceUsage();
+  res.json(resources);
+});
+
+// Общие документы (для центрального сервера — другие узлы могут синхронизировать)
+app.get('/api/shared-documents', (req, res) => {
+  // Возвращаем только документы, помеченные как "общие" (не synced_from_central)
+  const docs = listDocuments()
+    .filter(d => !d.synced_from_central)
+    .map(d => ({
+      id: d.id,
+      title: d.title,
+      category: d.category,
+      content: d.content,
+      updated_at: d.created_at
+    }));
+  res.json(docs);
 });
 
 const PORT = Number(process.env.PORT || 3000);

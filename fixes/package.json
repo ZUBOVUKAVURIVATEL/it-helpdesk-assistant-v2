@@ -8,6 +8,7 @@
     "seed": "node scripts/seed.js",
     "eval": "node scripts/evaluate.js",
     "eval-auto": "node scripts/evaluate-auto.js",
+    "sync": "node scripts/sync-documents.js",
     "mock": "node scripts/mock-llm.js"
   },
   "dependencies": {

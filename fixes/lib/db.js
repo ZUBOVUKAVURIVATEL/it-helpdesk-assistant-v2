@@ -21,7 +21,10 @@ db.exec(`
     title TEXT NOT NULL,
     category TEXT NOT NULL DEFAULT 'Общее',
     content TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    synced_from_central INTEGER DEFAULT 0,  -- 1 если синхронизирован с центра
+    central_id INTEGER,                      -- ID документа на центральном сервере
+    node_id TEXT                             -- ID узла (для центрального сервера)
   );
 
   CREATE TABLE IF NOT EXISTS chunks (
@@ -49,7 +52,10 @@ export function listDocuments() {
   return db.prepare(
     `SELECT d.id, d.title, d.category, d.created_at,
             length(d.content) AS size,
-            (SELECT count(*) FROM chunks c WHERE c.document_id = d.id) AS chunk_count
+            (SELECT count(*) FROM chunks c WHERE c.document_id = d.id) AS chunk_count,
+            d.synced_from_central,
+            d.central_id,
+            d.node_id
      FROM documents d ORDER BY d.category, d.title`
   ).all();
 }
@@ -58,12 +64,13 @@ export function getDocument(id) {
   return db.prepare('SELECT * FROM documents WHERE id = ?').get(id);
 }
 
-export function insertDocument(title, category, content, chunks) {
+export function insertDocument(title, category, content, chunks, options = {}) {
+  const { synced_from_central = false, central_id = null, node_id = null } = options;
   db.exec('BEGIN');
   try {
     const { lastInsertRowid } = db
-      .prepare('INSERT INTO documents (title, category, content) VALUES (?, ?, ?)')
-      .run(title, category, content);
+      .prepare('INSERT INTO documents (title, category, content, synced_from_central, central_id, node_id) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(title, category, content, synced_from_central ? 1 : 0, central_id, node_id);
     const ins = db.prepare(
       'INSERT INTO chunks (document_id, text, tokens) VALUES (?, ?, ?)'
     );
